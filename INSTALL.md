@@ -13,6 +13,24 @@ siga contigo: cada paso dice qué hace la persona y qué puede hacer el asistent
 
 ## 0. Lo que necesitas
 
+### Conseguir el código
+
+Si compraste en línea, tu clave de licencia (`CPIA-XXXX-XXXX-XXXX-XXXX`) te llegó por correo. Con ella
+se descarga el código:
+
+```bash
+curl -fL -H "Authorization: Bearer CPIA-XXXX-XXXX-XXXX-XXXX" https://panel.chatbotproia.com/api/hub/descarga -o chatbotproia.zip
+unzip chatbotproia.zip
+```
+
+El .zip trae una sola carpeta con todo el proyecto; trabaja dentro de ella. Si ya tienes el código
+(por ejemplo, porque estás leyendo este archivo en tu copia), sáltate este paso.
+
+> **Si eres Claude:** la clave te la da la persona; úsala solo en el comando de descarga y en el paso
+> 5.A, nunca la escribas en archivos del repositorio.
+
+### Cuentas
+
 | Cuenta | Para qué | Costo |
 | --- | --- | --- |
 | GitHub | Guardar tu copia del código | Gratis |
@@ -46,7 +64,9 @@ siga contigo: cada paso dice qué hace la persona y qué puede hacer el asistent
 
 ## 2. Vercel: publicar el panel
 
-1. 👤 Sube este código a un repositorio **privado** de tu GitHub.
+1. 👤 Sube este código a un repositorio **privado** de tu GitHub (si lo descargaste con tu licencia:
+   `git init`, primer commit y `git push` a un repositorio privado nuevo; con la CLI de GitHub,
+   `gh repo create <nombre> --private --source . --push`).
 2. 👤 En Vercel: **Add New → Project** → importa ese repositorio. Vercel detecta Next.js solo;
    no cambies los comandos de build.
 3. Antes de desplegar, agrega las variables de entorno (**Settings → Environment Variables**).
@@ -202,7 +222,8 @@ aparecer en **Inbox** en segundos.
 
 ## 7. Actualizaciones
 
-Cuando recibas una versión nueva: reemplaza el código en tu repositorio y Vercel desplegará solo.
+Cuando haya una versión nueva, descárgala con tu licencia (el mismo comando del paso 0), reemplaza
+el código en tu repositorio (conserva tu carpeta `.git`) y Vercel desplegará solo.
 Si la versión trae archivos nuevos en `supabase/migrations/`, ejecútalos en orden en el SQL
 Editor (o `npx supabase db push`) **antes** de desplegar.
 
