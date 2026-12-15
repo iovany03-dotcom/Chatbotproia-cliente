@@ -6,7 +6,8 @@ vivo, agenda de citas, cotizaciones, difusiones, secuencias de seguimiento e int
 (Google Calendar y Sheets, PrestaShop, Skydropx).
 
 Se instala en tu propia cuenta de **Vercel** y tu propio proyecto de **Supabase**: tus datos y
-los de tus clientes se quedan en tus cuentas.
+los de tus clientes se quedan en tus cuentas. WhatsApp, Messenger e Instagram se conectan con tu
+**licencia de ChatbotProIA** (usa la app de Meta de ChatbotProIA) o con una app de Meta propia.
 
 ## Instalar
 
@@ -29,6 +30,7 @@ npm run dev
 | --- | --- |
 | `src/app/` | Páginas del panel y rutas de API (`src/app/api/`) |
 | `src/app/api/webhooks/meta/` | Recepción de mensajes de WhatsApp, Messenger e Instagram |
+| `src/lib/licencia.ts`, `src/app/api/licencia/` | Licencia de ChatbotProIA: conexión con Meta a través de ChatbotProIA |
 | `src/app/api/cron/` | Tareas programadas |
 | `src/lib/flowEngine.ts` | Motor de flujos del servidor (conversaciones reales) |
 | `src/lib/store.ts` | Estado del panel y motor del simulador (debe mantenerse igual a `flowEngine.ts`) |

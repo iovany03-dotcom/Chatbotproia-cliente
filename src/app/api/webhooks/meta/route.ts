@@ -12,6 +12,7 @@ import { deliverHeldMessages, isGreetingOrAck } from '@/lib/windowHold'
 import { handleInboundForGoal } from '@/lib/assistantGoal'
 import { forwardToIncomingWebhook } from '@/lib/incomingWebhook'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { HUB_SIGNATURE_HEADER, getLicencia, invalidateLicencia, registrarCanalesEnHub, verifyHubSignature } from '@/lib/licencia'
 import { optimizeImageIfPossible, optimizeAvatar, extensionForContentType } from '@/lib/imageOptimize'
 import { requireBotAccess } from '@/lib/internalAuth'
 import { getApiKey, getProvider } from '@/lib/aiProviders'
@@ -528,9 +529,25 @@ export async function POST(request: Request) {
     const action = searchParams.get('action') || (body && body.action)
 
     if (action !== 'configure') {
-      const signatureHeader = request.headers.get('x-hub-signature-256')
-      if (!verifyMetaSignature(rawBody, signatureHeader)) {
-        console.warn('META_WEBHOOK: Firma ausente o no coincide (normal para numeros conectados manualmente con su propia App de Meta) - procesando de todas formas.')
+      // Mensajes reenviados por ChatbotProIA (licencia): llegan firmados con la firma de esta instalación.
+      // Ver src/lib/licencia.ts.
+      const hubSignature = request.headers.get(HUB_SIGNATURE_HEADER)
+      if (hubSignature) {
+        let licencia = await getLicencia()
+        if (!licencia || !verifyHubSignature(rawBody, hubSignature, licencia.install_secret)) {
+          // La licencia pudo activarse o cambiar hace segundos en otra instancia: se relee sin caché una vez.
+          invalidateLicencia()
+          licencia = await getLicencia()
+        }
+        if (!licencia || !verifyHubSignature(rawBody, hubSignature, licencia.install_secret)) {
+          console.warn('META_WEBHOOK: reenvío de ChatbotProIA con firma no válida; se descarta.')
+          return NextResponse.json({ error: 'Firma no válida.' }, { status: 401 })
+        }
+      } else {
+        const signatureHeader = request.headers.get('x-hub-signature-256')
+        if (!verifyMetaSignature(rawBody, signatureHeader)) {
+          console.warn('META_WEBHOOK: Firma ausente o no coincide (normal para numeros conectados manualmente con su propia App de Meta) - procesando de todas formas.')
+        }
       }
     }
 
@@ -784,6 +801,8 @@ export async function POST(request: Request) {
         invalidateChannelsCache()
         botSettingsCache.delete(String(botId))
         console.log('META_WEBHOOK: Successfully processed config sync for bot:', botId)
+        // Con licencia: registra en ChatbotProIA los canales guardados para que le reenvíe sus mensajes.
+        after(() => registrarCanalesEnHub(credentials))
         return NextResponse.json({ status: 'success', configured: savedAny }, { status: 200 })
       } catch (err) {
         console.error('META_WEBHOOK: Error saving config to Supabase:', err)

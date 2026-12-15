@@ -15,6 +15,7 @@ import { PlanLocked } from '@/components/PlanGate'
 import { usePlanAccess } from '@/lib/usePlanAccess'
 import WhatsAppNumberStatus from '@/components/WhatsAppNumberStatus'
 import WhatsAppGroupsPanel from '@/components/WhatsAppGroupsPanel'
+import LicenciaCard, { LicenciaInfo } from '@/components/LicenciaCard'
 import {
   Settings,
   Save,
@@ -603,7 +604,128 @@ export default function SettingsPage() {
     }
   }
 
+  // Licencia de ChatbotProIA (src/lib/licencia.ts): sin app de Meta propia, la conexión se hace en una ventana de
+  // ChatbotProIA y el permiso de Meta llega a este servidor con un ticket de un solo uso.
+  const [licencia, setLicencia] = useState<LicenciaInfo | null>(null)
+  useEffect(() => {
+    fetch('/api/licencia')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => { if (data) setLicencia(data) })
+      .catch(() => {})
+  }, [])
+
+  const openHubConnect = (tipo: string): Promise<any | null> => new Promise((resolve, reject) => {
+    if (!licencia?.licenseId || !licencia.hubUrl) {
+      reject(new Error('Activa tu licencia de ChatbotProIA en Ajustes → Integraciones.'))
+      return
+    }
+    const nonce = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const hubOrigin = new URL(licencia.hubUrl).origin
+    const url = `${licencia.hubUrl}/hub/conectar?${new URLSearchParams({ licencia: licencia.licenseId, origen: window.location.origin, tipo, nonce })}`
+    const popup = window.open(url, 'chatbotproia-meta', 'width=620,height=760')
+    if (!popup) {
+      reject(new Error('Tu navegador bloqueó la ventana de conexión. Permite las ventanas emergentes para este sitio y vuelve a intentarlo.'))
+      return
+    }
+    let settled = false
+    let watcher = 0
+    const finish = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      window.removeEventListener('message', onMessage)
+      window.clearInterval(watcher)
+      fn()
+    }
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== hubOrigin) return
+      const data = event.data
+      if (!data || data.type !== 'chatbotproia-hub' || data.nonce !== nonce) return
+      if (data.cancelled || !data.ticket) {
+        finish(() => resolve(null))
+        return
+      }
+      finish(() => {
+        fetch('/api/licencia/ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket: data.ticket, botId: activeBot?.id })
+        })
+          .then(async res => {
+            const json = await res.json().catch(() => ({}))
+            if (!res.ok || !json.payload) throw new Error(json.error || 'No se pudo recibir el permiso de Meta. Vuelve a intentarlo.')
+            resolve(json.payload)
+          })
+          .catch(reject)
+      })
+    }
+    window.addEventListener('message', onMessage)
+    watcher = window.setInterval(() => {
+      if (popup.closed) window.setTimeout(() => finish(() => resolve(null)), 1500)
+    }, 1000)
+  })
+
+  const saveHubWhatsApp = async (result: any) => {
+    setSavedMessage('Sincronizando WhatsApp con el servidor...')
+    const payload = {
+      connectedWhatsAppPhoneNumber: String(result.phoneNumber || '').replace(/\D/g, '') || 'whatsapp',
+      connectedWhatsAppPhoneId: String(result.phoneId || ''),
+      connectedWhatsAppWabaId: String(result.wabaId || ''),
+      connectedWhatsAppToken: String(result.accessToken || '')
+    }
+    const success = await updateBotSettings(activeBot.id, payload)
+    setSavedMessage(success
+      ? (result.coexistence
+        ? 'WhatsApp (Coexistencia) conectado con éxito. Si el teléfono ya terminó de escanear el código QR, los mensajes deberían empezar a llegar en unos minutos.'
+        : 'WhatsApp conectado con éxito.')
+      : '⚠️ Guardado local, pero falló la sincronización con el servidor. Verifica si tu base de datos de Supabase está pausada.')
+    setTimeout(() => setSavedMessage(''), 8000)
+    if (result.pin) {
+      alert(`Tu número quedó registrado en la API de WhatsApp.\n\nGuarda este PIN de verificación en dos pasos: ${result.pin}\n\nLo vas a necesitar si algún día cambias tu número de proveedor.`)
+    }
+    if (result.registerError) {
+      alert(`WhatsApp quedó conectado, pero Meta no terminó de registrar el número: ${result.registerError}`)
+    }
+    setActiveChannels({ ...activeChannels, whatsapp: true })
+    setShowFacebookModal(false)
+    setFacebookLoginStep('login')
+  }
+
+  // Se llama directo desde el clic: window.open tiene que ocurrir antes de cualquier await para que el navegador
+  // no bloquee la ventana.
+  const handleHubMetaLogin = (tipo: string) => {
+    setFacebookLoginStep('loading')
+    if (tipo === 'whatsapp_coexistencia') setCoexistenceConnecting(true)
+    openHubConnect(tipo)
+      .then(async result => {
+        if (!result) {
+          setFacebookLoginStep('login')
+          return
+        }
+        if (result.kind === 'whatsapp_signup') {
+          await saveHubWhatsApp(result)
+          return
+        }
+        if (!result.accessToken) throw new Error('Meta no devolvió el permiso. Vuelve a intentarlo.')
+        await fetchMetaAssets(result.accessToken)
+      })
+      .catch((err: any) => {
+        alert(err?.message || 'No se pudo completar la conexión con Meta.')
+        setFacebookLoginStep('login')
+      })
+      .finally(() => setCoexistenceConnecting(false))
+  }
+
   const handleMetaLogin = () => {
+    if (licencia?.mode === 'licencia') {
+      if (configuringChannel) handleHubMetaLogin(configuringChannel)
+      return
+    }
+    if (licencia?.mode === 'ninguno') {
+      alert('Para conectar con Meta, activa tu licencia de ChatbotProIA en Ajustes → Integraciones (o configura tu propia app de Meta, como explica INSTALL.md).')
+      return
+    }
     setFacebookLoginStep('loading')
 
     if (!(window as any).FB) {
@@ -803,6 +925,10 @@ export default function SettingsPage() {
   }
 
   const handleWhatsAppCoexistenceLogin = () => {
+    if (licencia?.mode === 'licencia') {
+      handleHubMetaLogin('whatsapp_coexistencia')
+      return
+    }
     if (!(window as any).FB) {
       alert('No se pudo cargar el SDK de Facebook. Verifica tu conexión a internet y vuelve a intentarlo.')
       return
@@ -2241,6 +2367,8 @@ export default function SettingsPage() {
           {activeTab === 'integraciones' && (
             <div className="max-w-4xl space-y-4">
               <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2 font-semibold">Conectar Servicios e Inteligencia Artificial</h2>
+
+              <LicenciaCard isSuperAdmin={isSuperAdminEmail(currentUserEmail)} onChange={setLicencia} />
 
               {planAccess.can('api') ? (
               <div className="bg-white border border-gray-150 p-5 rounded-2xl shadow hover:border-gray-200 transition-all space-y-3">
@@ -4824,7 +4952,7 @@ export default function SettingsPage() {
                         </button>
                       )}
 
-                      {configuringChannel === 'whatsapp' && whatsappCoexistenceConfigId && (
+                      {configuringChannel === 'whatsapp' && (licencia?.mode === 'licencia' ? licencia.whatsappSignup : whatsappCoexistenceConfigId) && (
                         <button
                           type="button"
                           disabled={coexistenceConnecting}
