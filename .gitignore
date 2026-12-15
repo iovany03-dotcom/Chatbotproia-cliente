@@ -1,0 +1,14 @@
+.vercel
+.env*
+!.env.example
+local-secrets/
+docs/
+node_modules/
+.next/
+scratch/
+chatbotproia/
+build_output.txt
+deploy_output.txt
+tsc_output.txt
+tsconfig.tsbuildinfo
+.claude/settings.local.json
